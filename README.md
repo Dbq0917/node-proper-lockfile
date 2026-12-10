@@ -31,6 +31,12 @@ The lockfile path is based on the file path you are trying to lock by suffixing 
 
 When a lock is successfully acquired, the lockfile's `mtime` (modified time) is periodically updated to prevent staleness. This allows to effectively check if a lock is stale by checking its `mtime` against a stale threshold. If the update of the mtime fails several times, the lock might be compromised. The `mtime` is [supported](http://en.wikipedia.org/wiki/Comparison_of_file_systems) in almost every `filesystem`.
 
+Each new lock also writes an `owner.json` sidecar next to the lock directory. It contains a unique owner token plus the host, PID and process start tick. A lock left by `SIGKILL` or another hard crash is therefore recognizable: on the same host a confirmed dead owner is reclaimed immediately; on shared/network file systems where PID namespaces differ, the mtime heartbeat and `stale` threshold provide the cross-machine recovery path.
+
+Stale locks are claimed with an atomic rename to a unique path instead of directly removing and recreating the directory. Only one contender can win that rename, which prevents a delayed process from deleting a lock that another process has already re-created.
+
+By default, `lock()` waits for cross-process contention with short randomized backoff instead of rejecting the first contender with `ELOCKED`. All competing processes eventually receive the lock. Pass `retries: 0` when the old non-blocking behavior is required.
+
 
 ### Comparison
 
@@ -73,11 +79,12 @@ If the lock succeeds, a `release` function is provided that should be called whe
 
 Available options:
 
-- `stale`: Duration in milliseconds in which the lock is considered stale, defaults to `10000` (minimum value is `5000`)
+- `stale`: Duration in milliseconds in which the lock is considered stale, defaults to `10000` (minimum value is `2000`)
 - `update`: The interval in milliseconds in which the lockfile's `mtime` will be updated, defaults to `stale/2` (minimum value is `1000`, maximum value is `stale/2`)
-- `retries`: The number of retries or a [retry](https://www.npmjs.org/package/retry) options object, defaults to `0`
+- `retries`: The number of retries or a [retry](https://www.npmjs.org/package/retry) options object. When omitted, the lock waits indefinitely using a fast randomized backoff. Set it to `0` to fail immediately with `ELOCKED` when the lock is held
+- `onReclaimed`: Called once after the lock is acquired by reclaiming a stale or dead-owner lock
 - `realpath`: Resolve symlinks using realpath, defaults to `true` (note that if `true`, the `file` must exist previously)
-- `fs`: A custom fs to use, defaults to `graceful-fs`
+- `fs`: A custom fs to use, defaults to the Node.js built-in `fs` callback API
 - `onCompromised`: Called if the lock gets compromised, defaults to a function that simply throws the error which will probably cause the process to die
 - `lockfilePath`: Custom lockfile path. e.g.: If you want to lock a directory and create the lock file inside it, you can pass `file` as `<dir path>` and `options.lockfilePath` as `<dir path>/dir.lock`
 
@@ -112,7 +119,7 @@ Whenever possible you should use the `release` function instead (as exemplified 
 Available options:
 
 - `realpath`: Resolve symlinks using realpath, defaults to `true` (note that if `true`, the `file` must exist previously)
-- `fs`: A custom fs to use, defaults to `graceful-fs`
+- `fs`: A custom fs to use, defaults to the Node.js built-in `fs` callback API
 - `lockfilePath`: Custom lockfile path. e.g.: If you want to lock a directory and create the lock file inside it, you can pass `file` as `<dir path>` and `options.lockfilePath` as `<dir path>/dir.lock`
 
 
@@ -134,9 +141,9 @@ Check if the file is locked and its lockfile is not stale, rejects the promise o
 
 Available options:
 
-- `stale`: Duration in milliseconds in which the lock is considered stale, defaults to `10000` (minimum value is `5000`)
+- `stale`: Duration in milliseconds in which the lock is considered stale, defaults to `10000` (minimum value is `2000`)
 - `realpath`: Resolve symlinks using realpath, defaults to `true` (note that if `true`, the `file` must exist previously)
-- `fs`: A custom fs to use, defaults to `graceful-fs`
+- `fs`: A custom fs to use, defaults to the Node.js built-in `fs` callback API
 - `lockfilePath`: Custom lockfile path. e.g.: If you want to lock a directory and create the lock file inside it, you can pass `file` as `<dir path>` and `options.lockfilePath` as `<dir path>/dir.lock`
 
 
@@ -176,6 +183,12 @@ Returns a boolean or throws on error.
 `$ npm test -- --watch` during development
 
 The test suite is very extensive. There's even a stress test to guarantee exclusiveness of locks.
+
+The requirement benchmark can be run with:
+
+`$ npm run bench:requirements`
+
+It checks missing-target failures, stale-shell recovery, `SIGKILL` recovery, 20 rotating processes, 300 sequential lock/unlock cycles against the 5ms/cycle and 1.5s total budgets, and the child process RSS limit.
 
 
 ## License

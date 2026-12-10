@@ -24,6 +24,7 @@
   "scripts": {
     "lint": "eslint .",
     "test": "jest --env node --coverage --runInBand",
+    "bench:requirements": "node benchmarks/requirements.cjs",
     "prerelease": "npm t && npm run lint",
     "release": "standard-version",
     "postrelease": "git push --follow-tags origin HEAD && npm publish"

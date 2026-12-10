@@ -224,7 +224,7 @@ it('should retry if the lockfile was removed when verifying staleness (not recur
     expect.assertions(3);
 
     try {
-        await lockfile.lock(`${tmpDir}/foo`, { fs: customFs });
+        await lockfile.lock(`${tmpDir}/foo`, { fs: customFs, retries: 0 });
     } catch (err) {
         expect(err.code).toBe('ELOCKED');
         expect(customFs.mkdir).toHaveBeenCalledTimes(2);
@@ -310,7 +310,7 @@ it('should set stale to a minimum of 2000', async () => {
     await pDelay(200);
 
     try {
-        await lockfile.lock(`${tmpDir}/foo`, { stale: 100 });
+        await lockfile.lock(`${tmpDir}/foo`, { stale: 100, retries: 0 });
     } catch (err) {
         expect(err.code).toBe('ELOCKED');
     }
@@ -329,7 +329,7 @@ it('should set stale to a minimum of 2000 (falsy)', async () => {
     await pDelay(200);
 
     try {
-        await lockfile.lock(`${tmpDir}/foo`, { stale: false });
+        await lockfile.lock(`${tmpDir}/foo`, { stale: false, retries: 0 });
     } catch (err) {
         expect(err.code).toBe('ELOCKED');
     }
